@@ -32,7 +32,7 @@ export async function api(request, env, url) {
   const hasKey = !!(env.OWNER_KEY && String(env.OWNER_KEY).length);
   if (op === 'status') {
     const st = await call(env, 'admin', 'status', { uid: String(url.searchParams.get('uid') || '').slice(0, 40), iph });
-    return jr({ claimed: st.claimed, ban: st.ban, hasKey });
+    return jr({ claimed: st.claimed, ban: st.ban, shut: st.shut, hasKey });
   }
   if (!hasKey) return jr({ err: 'nokey' });
   if (op === 'claim') return jr(await call(env, 'admin', 'claim', { key: String(b.key || ''), iph, real: String(env.OWNER_KEY) }));
@@ -72,6 +72,11 @@ async function ownerCmd(env, b, iph) {
     case 'bans': return call(env, 'admin', 'bans');
     case 'unban': return call(env, 'admin', 'unban', { id: String(b.id) });
     case 'reopen': return call(env, 'admin', 'reopen');
+    case 'shutdown': {
+      await call(env, 'admin', 'shut', { on: !!b.on });
+      if (b.on) for (const r of rooms) await call(env, r, 'shutall');
+      return { ok: 1 };
+    }
     case 'give': {
       const m = b.msg || {};
       if (!['give'].includes(m.t)) return { err: 'msg' };
@@ -97,10 +102,10 @@ export default {
     const uid = String(url.searchParams.get('uid') || '').slice(0, 40);
     const iph = await ipHash(request);
     const st = await call(env, 'admin', 'status', { uid, iph });
-    if (st.ban) {
+    if (st.ban || st.shut) {
       const pair = new WebSocketPair();
       pair[1].accept();
-      try { pair[1].send(JSON.stringify({ t: 'banned', ban: st.ban })); pair[1].close(); } catch (e) {}
+      try { pair[1].send(JSON.stringify(st.shut && !st.ban ? { t: 'shut' } : { t: 'banned', ban: st.ban })); pair[1].close(); } catch (e) {}
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
     const h = new Headers(request.headers); h.set('x-iph', iph);
@@ -170,7 +175,7 @@ export class Room {
   }
   async internal(op, b) {
     switch (op) {
-      case 'status': { const e = this.activeBan(b.uid, b.iph); return { claimed: !!this.ow.claimed, ban: e ? { reason: e.reason, until: e.until } : null }; }
+      case 'status': { const e = this.activeBan(b.uid, b.iph); return { claimed: !!this.ow.claimed, shut: !!this.ow.shut, ban: e ? { reason: e.reason, until: e.until } : null }; }
       case 'verify': return this.keyCheck(b.key, b.iph, b.real);
       case 'claim': {
         if (this.ow.claimed) return { err: 'claimed' };
@@ -178,6 +183,8 @@ export class Room {
         if (!r.ok) return { err: r.slow ? 'slow' : 'bad' };
         this.ow.claimed = true; this.saveOw(); return { ok: true };
       }
+      case 'shut': this.ow.shut = !!b.on; this.saveOw(); return { ok: 1 };
+      case 'shutall': { for (const [, p] of this.players) { this.send(p.ws, { t: 'shut' }); setTimeout(() => { try { p.ws.close(); } catch (e) {} }, 300); } return { ok: 1 }; }
       case 'reopen': this.ow.claimed = false; this.saveOw(); return { ok: 1 };
       case 'ban': this.ow.bans = this.ow.bans.filter(e => e.uid !== b.entry.uid); this.ow.bans.push(b.entry); this.saveOw(); return { ok: 1 };
       case 'unban': this.ow.bans = this.ow.bans.filter(e => e.id !== b.id); this.saveOw(); return { ok: 1 };

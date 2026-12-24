@@ -51,7 +51,7 @@ async function ownerCmd(env, b, iph) {
     case 'ping': return { ok: 1 };
     case 'who': {
       const out = [];
-      for (const r of rooms) { const w = await call(env, r, 'who'); for (const p of w.list || []) out.push({ r, id: p.id, n: p.n }); }
+      for (const r of rooms) { const w = await call(env, r, 'who'); for (const p of w.list || []) out.push({ r, id: p.id, n: p.n, uid: p.uid }); }
       return { ok: 1, list: out };
     }
     case 'kick': {
@@ -189,7 +189,7 @@ export class Room {
       case 'ban': this.ow.bans = this.ow.bans.filter(e => e.uid !== b.entry.uid); this.ow.bans.push(b.entry); this.saveOw(); return { ok: 1 };
       case 'unban': this.ow.bans = this.ow.bans.filter(e => e.id !== b.id); this.saveOw(); return { ok: 1 };
       case 'bans': { this.activeBan('', ''); return { ok: 1, list: this.ow.bans.map(e => ({ id: e.id, n: e.n, reason: e.reason, until: e.until })) }; }
-      case 'who': return { list: [...this.players].map(([id, p]) => ({ id, n: p.n || 'PLAYER' })) };
+      case 'who': return { list: [...this.players].map(([id, p]) => ({ id, n: p.n || 'PLAYER', uid: p.uid || '' })) };
       case 'peek': { const p = this.players.get(b.id); return p ? { ok: 1, uid: p.uid || '', iph: p.iph || '', n: p.n || 'PLAYER' } : { ok: 0 }; }
       case 'kick': {
         const p = this.players.get(b.id); if (!p) return { err: 'gone' };
